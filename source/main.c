@@ -32,6 +32,7 @@
 #define RGB15(r, g, b) ((uint16_t)(((r) & 31) | (((g) & 31) << 5) | (((b) & 31) << 10)))
 
 typedef enum {
+    ELEM_NONE  = -1,
     ELEM_FLAME = 0,
     ELEM_FROST = 1,
     ELEM_WIND  = 2
@@ -49,6 +50,8 @@ typedef struct {
     int x, y; // 24.8 fixed point
     int hp;
     int active;
+    int hit_timer;
+    int react_timer;
     Element last_elem;
 } Enemy;
 
@@ -156,7 +159,6 @@ static const uint8_t* get_glyph(char c) {
 }
 
 static void init_hud_font(void) {
-    // Palette index 3 = crisp white text on palette index 0 = deep sky background
     PAL_BG_MEM[3] = RGB15(31, 31, 31);
     for (int c = 32; c < 128; c++) {
         write_glyph_1bpp(c, get_glyph((char)c), 3, 0);
@@ -193,7 +195,6 @@ static void update_hud(void) {
     line[idx++] = 'S';
     line[idx++] = ':';
 
-    // Up to 5 digits for score
     int s = score;
     char sbuf[6];
     int sp = 0;
@@ -222,6 +223,25 @@ static void update_hud(void) {
 
     if (game_over) {
         draw_text(4, 18, "GAME OVER - PRESS START");
+    }
+}
+
+static void sync_enemy_palette(void) {
+    // Index 16 + 3 = normal enemy crimson; flashes bright white/gold during hit or reaction
+    int any_react = 0;
+    int any_hit = 0;
+    for (int i = 0; i < MAX_ENEMIES; i++) {
+        if (!enemies[i].active) continue;
+        if (enemies[i].react_timer > 0) any_react = 1;
+        else if (enemies[i].hit_timer > 0) any_hit = 1;
+    }
+
+    if (any_react) {
+        PAL_OBJ_MEM[16 + 3] = RGB15(31, 28,  8); // Reaction burst gold-white
+    } else if (any_hit) {
+        PAL_OBJ_MEM[16 + 3] = RGB15(31, 31, 31); // Hit-flash pure white
+    } else {
+        PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8); // Default crimson
     }
 }
 
@@ -285,6 +305,13 @@ static void init_graphics(void) {
     };
     write_tile4(&OBJ_VRAM_BASE[258 * 16], orb_rows);
 
+    // OBJ Tile 259: Elemental mark pip above enemy
+    static const uint32_t mark_rows[8] = {
+        0x00000000, 0x00000000, 0x00044000, 0x00411400,
+        0x00411400, 0x00044000, 0x00000000, 0x00000000
+    };
+    write_tile4(&OBJ_VRAM_BASE[259 * 16], mark_rows);
+
     // Screen block 30 (offset 30 * 1024 uint16s)
     volatile uint16_t* map = &VRAM_BASE[30 * 1024];
     for (int i = 0; i < 1024; i++) {
@@ -306,7 +333,9 @@ static void spawn_wave(void) {
         if (i < count) {
             enemies[i].active = 1;
             enemies[i].hp = 2 + (wave / 3);
-            enemies[i].last_elem = (Element)-1;
+            enemies[i].hit_timer = 0;
+            enemies[i].react_timer = 0;
+            enemies[i].last_elem = ELEM_NONE;
             int side = (i + wave) & 3;
             if (side == 0) { enemies[i].x = 44 << 8;  enemies[i].y = (44 + i * 18) << 8; }
             if (side == 1) { enemies[i].x = 196 << 8; enemies[i].y = (44 + i * 18) << 8; }
@@ -315,6 +344,31 @@ static void spawn_wave(void) {
         } else {
             enemies[i].active = 0;
         }
+    }
+}
+
+static void apply_enemy_hit(int i, int base_dmg, Element elem) {
+    int dmg = base_dmg;
+    int reacted = 0;
+
+    if (enemies[i].last_elem != ELEM_NONE && enemies[i].last_elem != elem) {
+        dmg += 2;
+        score += 25;
+        reacted = 1;
+    }
+
+    enemies[i].hp -= dmg;
+    enemies[i].hit_timer = 7;
+    if (reacted) {
+        enemies[i].react_timer = 14;
+        enemies[i].last_elem = ELEM_NONE; // Consume mark on reaction
+    } else {
+        enemies[i].last_elem = elem;
+    }
+
+    if (enemies[i].hp <= 0) {
+        enemies[i].active = 0;
+        score += 50;
     }
 }
 
@@ -330,17 +384,7 @@ static void swap_character(int next_idx) {
         if (dx < 0) dx = -dx;
         if (dy < 0) dy = -dy;
         if (dx < 22 && dy < 22) {
-            int dmg = 1;
-            if ((int)enemies[i].last_elem != -1 && enemies[i].last_elem != PARTY[active_char].elem) {
-                dmg += 2;
-                score += 25;
-            }
-            enemies[i].hp -= dmg;
-            enemies[i].last_elem = PARTY[active_char].elem;
-            if (enemies[i].hp <= 0) {
-                enemies[i].active = 0;
-                score += 50;
-            }
+            apply_enemy_hit(i, 1, PARTY[active_char].elem);
         }
     }
 }
@@ -357,17 +401,7 @@ static void trigger_attack(void) {
         if (dx < 0) dx = -dx;
         if (dy < 0) dy = -dy;
         if (dx <= reach && dy <= reach) {
-            int dmg = PARTY[active_char].power;
-            if ((int)enemies[i].last_elem != -1 && enemies[i].last_elem != PARTY[active_char].elem) {
-                dmg += 2;
-                score += 25;
-            }
-            enemies[i].hp -= dmg;
-            enemies[i].last_elem = PARTY[active_char].elem;
-            if (enemies[i].hp <= 0) {
-                enemies[i].active = 0;
-                score += 50;
-            }
+            apply_enemy_hit(i, PARTY[active_char].power, PARTY[active_char].elem);
         }
     }
 }
@@ -447,6 +481,9 @@ int main(void) {
                 if (!enemies[i].active) continue;
                 remaining++;
 
+                if (enemies[i].hit_timer > 0) enemies[i].hit_timer--;
+                if (enemies[i].react_timer > 0) enemies[i].react_timer--;
+
                 int espd = 90 + (wave * 8);
                 if (espd > 210) espd = 210;
 
@@ -472,13 +509,15 @@ int main(void) {
             }
         }
 
+        sync_enemy_palette();
         update_hud();
 
-        // Hero sprite (bank 1 -> palette 1 in attr2 bits 12..15)
+        // Hero sprite (OAM 0)
         uint16_t hero_y = (uint16_t)((py >> 8) & 0xFF);
         uint16_t hero_x = (uint16_t)((px >> 8) & 0x1FF);
         set_obj(0, hero_y, hero_x, (1 << 12) | 256);
 
+        // Elemental strike orb (OAM 1)
         if (atk_timer > 0) {
             uint16_t oy = (uint16_t)(((py >> 8) + vy * 8) & 0xFF);
             uint16_t ox = (uint16_t)(((px >> 8) + hx * 8) & 0x1FF);
@@ -487,13 +526,26 @@ int main(void) {
             hide_obj(1);
         }
 
+        // Enemies (OAM 2..6) and elemental mark pips (OAM 7..11)
         for (int i = 0; i < MAX_ENEMIES; i++) {
+            int mark_obj = 7 + i;
             if (enemies[i].active) {
-                uint16_t ey = (uint16_t)((enemies[i].y >> 8) & 0xFF);
-                uint16_t ex = (uint16_t)((enemies[i].x >> 8) & 0x1FF);
+                int ex_raw = enemies[i].x >> 8;
+                int ey_raw = enemies[i].y >> 8;
+                uint16_t ey = (uint16_t)(ey_raw & 0xFF);
+                uint16_t ex = (uint16_t)(ex_raw & 0x1FF);
                 set_obj(2 + i, ey, ex, (1 << 12) | 257);
+
+                if (enemies[i].last_elem != ELEM_NONE) {
+                    uint16_t my = (uint16_t)((ey_raw - 6) & 0xFF);
+                    uint16_t mx = (uint16_t)(ex_raw & 0x1FF);
+                    set_obj(mark_obj, my, mx, (1 << 12) | 259);
+                } else {
+                    hide_obj(mark_obj);
+                }
             } else {
                 hide_obj(2 + i);
+                hide_obj(mark_obj);
             }
         }
     }
