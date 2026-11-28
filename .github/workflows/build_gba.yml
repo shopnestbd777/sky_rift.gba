@@ -15,20 +15,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install devkitPro pacman and GBA packages
+      - name: Install ARM GCC toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl
-          curl -sSL https://apt.devkitpro.org/install-devkitpro-pacman | sudo bash
-          sudo dkp-pacman -Syu --noconfirm
-          sudo dkp-pacman -S --noconfirm gba-dev
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi make python3
 
       - name: Build sky_rift.gba
-        run: |
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITARM=/opt/devkitpro/devkitARM
-          export PATH=$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH
-          make
+        run: make
 
       - name: Upload GBA ROM artifact
         uses: actions/upload-artifact@v4
@@ -36,4 +29,3 @@ jobs:
           name: sky-rift-gba-rom
           path: sky_rift.gba
           if-no-files-found: error
-          
