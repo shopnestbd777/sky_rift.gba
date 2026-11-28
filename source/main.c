@@ -1,32 +1,33 @@
 #include <stdint.h>
 
-#define REG_DISPCNT  (*(volatile uint16_t*)0x04000000)
-#define REG_DISPSTAT (*(volatile uint16_t*)0x04000004)
-#define REG_VCOUNT   (*(volatile uint16_t*)0x04000006)
-#define REG_BG0CNT   (*(volatile uint16_t*)0x04000008)
-#define REG_KEYINPUT (*(volatile uint16_t*)0x04000130)
+#define REG_DISPCNT   (*(volatile uint16_t*)0x04000000)
+#define REG_DISPSTAT  (*(volatile uint16_t*)0x04000004)
+#define REG_VCOUNT    (*(volatile uint16_t*)0x04000006)
+#define REG_BG0CNT    (*(volatile uint16_t*)0x04000008)
+#define REG_KEYINPUT  (*(volatile uint16_t*)0x04000130)
 
-#define PAL_BG_MEM   ((volatile uint16_t*)0x05000000)
-#define PAL_OBJ_MEM  ((volatile uint16_t*)0x05000200)
-#define VRAM_BASE    ((volatile uint16_t*)0x06000000)
-#define OAM_MEM      ((volatile uint16_t*)0x07000000)
+#define PAL_BG_MEM    ((volatile uint16_t*)0x05000000)
+#define PAL_OBJ_MEM   ((volatile uint16_t*)0x05000200)
+#define VRAM_BASE     ((volatile uint16_t*)0x06000000)
+#define OBJ_VRAM_BASE ((volatile uint16_t*)0x06010000)
+#define OAM_MEM       ((volatile uint16_t*)0x07000000)
 
-#define DCNT_MODE0   0x0000
-#define DCNT_BG0     0x0100
-#define DCNT_OBJ     0x1000
-#define DCNT_OBJ_1D  0x0040
+#define DCNT_MODE0    0x0000
+#define DCNT_BG0      0x0100
+#define DCNT_OBJ      0x1000
+#define DCNT_OBJ_1D   0x0040
 
-#define KEY_A        (1 << 0)
-#define KEY_B        (1 << 1)
-#define KEY_SELECT   (1 << 2)
-#define KEY_START    (1 << 3)
-#define KEY_RIGHT    (1 << 4)
-#define KEY_LEFT     (1 << 5)
-#define KEY_UP       (1 << 6)
-#define KEY_DOWN     (1 << 7)
-#define KEY_R        (1 << 8)
-#define KEY_L        (1 << 9)
-#define KEY_MASK     0x03FF
+#define KEY_A         (1 << 0)
+#define KEY_B         (1 << 1)
+#define KEY_SELECT    (1 << 2)
+#define KEY_START     (1 << 3)
+#define KEY_RIGHT     (1 << 4)
+#define KEY_LEFT      (1 << 5)
+#define KEY_UP        (1 << 6)
+#define KEY_DOWN      (1 << 7)
+#define KEY_R         (1 << 8)
+#define KEY_L         (1 << 9)
+#define KEY_MASK      0x03FF
 
 #define RGB15(r, g, b) ((uint16_t)(((r) & 31) | (((g) & 31) << 5) | (((b) & 31) << 10)))
 
@@ -106,7 +107,7 @@ static void init_graphics(void) {
     PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8);
     PAL_OBJ_MEM[16 + 4] = RGB15(31, 26,  6);
 
-    // Clear char block 0 (first 64 tiles)
+    // Clear char block 0 (first 64 BG tiles)
     for (int i = 0; i < (64 * 16); i++) {
         VRAM_BASE[i] = 0;
     }
@@ -125,27 +126,31 @@ static void init_graphics(void) {
     };
     write_tile4(&VRAM_BASE[2 * 16], edge_rows);
 
-    // OBJ tiles start at tile 256 (0x06010000 -> offset 256 * 16 uint16s)
+    // Clear first 300 OBJ tiles in OBJ VRAM (0x06010000)
+    for (int i = 0; i < (300 * 16); i++) {
+        OBJ_VRAM_BASE[i] = 0;
+    }
+
     // OBJ Tile 256: Hero
     static const uint32_t hero_rows[8] = {
         0x00111100, 0x01222210, 0x01211210, 0x00222200,
         0x01222210, 0x00200200, 0x00200200, 0x00100100
     };
-    write_tile4(&VRAM_BASE[256 * 16], hero_rows);
+    write_tile4(&OBJ_VRAM_BASE[256 * 16], hero_rows);
 
     // OBJ Tile 257: Enemy
     static const uint32_t enemy_rows[8] = {
         0x00333300, 0x03333330, 0x33133133, 0x33333333,
         0x03333330, 0x00300300, 0x03000030, 0x00000000
     };
-    write_tile4(&VRAM_BASE[257 * 16], enemy_rows);
+    write_tile4(&OBJ_VRAM_BASE[257 * 16], enemy_rows);
 
     // OBJ Tile 258: Elemental orb
     static const uint32_t orb_rows[8] = {
         0x00044000, 0x00411400, 0x04144140, 0x41444414,
         0x41444414, 0x04144140, 0x00411400, 0x00044000
     };
-    write_tile4(&VRAM_BASE[258 * 16], orb_rows);
+    write_tile4(&OBJ_VRAM_BASE[258 * 16], orb_rows);
 
     // Screen block 30 (offset 30 * 1024 uint16s)
     volatile uint16_t* map = &VRAM_BASE[30 * 1024];
