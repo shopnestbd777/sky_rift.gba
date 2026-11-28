@@ -1,33 +1,28 @@
-ifeq ($(strip $(DEVKITARM)),)
-$(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>/devkitARM")
-endif
+CC      := arm-none-eabi-gcc
+OBJCOPY := arm-none-eabi-objcopy
 
-include $(DEVKITARM)/gba_rules
+TARGET  := sky_rift
+CFLAGS  := -mcpu=arm7tdmi -mthumb -mthumb-interwork -O2 -Wall
+LDFLAGS := -mcpu=arm7tdmi -mthumb-interwork -nostartfiles -Wl,-T,gba.ld
 
-TARGET      := sky_rift
-SOURCES     := source
-INCLUDES    := include
-DATA        :=
-
-ARCH        := -mthumb -mthumb-interwork
-CFLAGS      := -g -Wall -O2 $(ARCH) -I$(DEVKITPRO)/libtonc/include
-LDFLAGS     := -g $(ARCH) -L$(DEVKITPRO)/libtonc/lib -ltonc
-ASFLAGS     := $(ARCH)
-
-CFILES      := $(wildcard $(SOURCES)/*.c)
-OFILES      := $(CFILES:.c=.o)
+SRCS_C  := source/main.c
+SRCS_S  := source/crt0.s
+OBJS    := source/crt0.o source/main.o
 
 all: $(TARGET).gba
 
 $(TARGET).gba: $(TARGET).elf
 	$(OBJCOPY) -O binary $< $@
-	$(DEVKITPRO)/tools/bin/gbafix $@
+	python3 -c 'data=bytearray(open("$@","rb").read()); data[0x96]=(-0x19-sum(data[0xA0:0xBD]))&0xFF; open("$@","wb").write(data)'
 
-$(TARGET).elf: $(OFILES)
-	$(CC) $(OFILES) $(LDFLAGS) -o $@
+$(TARGET).elf: $(OBJS) gba.ld
+	$(CC) $(OBJS) $(LDFLAGS) -o $@
 
-%.o: %.c
+source/main.o: source/main.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+source/crt0.o: source/crt0.s
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OFILES) $(TARGET).elf $(TARGET).gba
+	rm -f $(OBJS) $(TARGET).elf $(TARGET).gba
