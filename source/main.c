@@ -227,7 +227,6 @@ static void update_hud(void) {
 }
 
 static void sync_enemy_palette(void) {
-    // Index 16 + 3 = normal enemy crimson; flashes bright white/gold during hit or reaction
     int any_react = 0;
     int any_hit = 0;
     for (int i = 0; i < MAX_ENEMIES; i++) {
@@ -237,12 +236,20 @@ static void sync_enemy_palette(void) {
     }
 
     if (any_react) {
-        PAL_OBJ_MEM[16 + 3] = RGB15(31, 28,  8); // Reaction burst gold-white
+        PAL_OBJ_MEM[16 + 3] = RGB15(31, 28,  8);
     } else if (any_hit) {
-        PAL_OBJ_MEM[16 + 3] = RGB15(31, 31, 31); // Hit-flash pure white
+        PAL_OBJ_MEM[16 + 3] = RGB15(31, 31, 31);
     } else {
-        PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8); // Default crimson
+        PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8);
     }
+}
+
+static uint16_t get_element_pip_tile(Element elem) {
+    // 259 = Flame pip (color index 5), 260 = Frost pip (color index 6), 261 = Wind pip (color index 7)
+    if (elem == ELEM_FLAME) return 259;
+    if (elem == ELEM_FROST) return 260;
+    if (elem == ELEM_WIND)  return 261;
+    return 0;
 }
 
 static void init_graphics(void) {
@@ -257,6 +264,9 @@ static void init_graphics(void) {
     PAL_OBJ_MEM[16 + 2] = PARTY[0].color;
     PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8);
     PAL_OBJ_MEM[16 + 4] = RGB15(31, 26,  6);
+    PAL_OBJ_MEM[16 + 5] = RGB15(31, 11,  4); // Flame pip
+    PAL_OBJ_MEM[16 + 6] = RGB15( 8, 25, 31); // Frost pip
+    PAL_OBJ_MEM[16 + 7] = RGB15(12, 31, 18); // Wind pip
 
     // Clear first 128 BG tiles
     for (int i = 0; i < (128 * 16); i++) {
@@ -305,12 +315,26 @@ static void init_graphics(void) {
     };
     write_tile4(&OBJ_VRAM_BASE[258 * 16], orb_rows);
 
-    // OBJ Tile 259: Elemental mark pip above enemy
-    static const uint32_t mark_rows[8] = {
-        0x00000000, 0x00000000, 0x00044000, 0x00411400,
-        0x00411400, 0x00044000, 0x00000000, 0x00000000
+    // OBJ Tile 259: Flame pip (uses palette color 5)
+    static const uint32_t flame_pip_rows[8] = {
+        0x00000000, 0x00055000, 0x00511500, 0x00511500,
+        0x00055000, 0x00000000, 0x00000000, 0x00000000
     };
-    write_tile4(&OBJ_VRAM_BASE[259 * 16], mark_rows);
+    write_tile4(&OBJ_VRAM_BASE[259 * 16], flame_pip_rows);
+
+    // OBJ Tile 260: Frost pip (uses palette color 6)
+    static const uint32_t frost_pip_rows[8] = {
+        0x00000000, 0x00066000, 0x00611600, 0x00611600,
+        0x00066000, 0x00000000, 0x00000000, 0x00000000
+    };
+    write_tile4(&OBJ_VRAM_BASE[260 * 16], frost_pip_rows);
+
+    // OBJ Tile 261: Wind pip (uses palette color 7)
+    static const uint32_t wind_pip_rows[8] = {
+        0x00000000, 0x00077000, 0x00711700, 0x00711700,
+        0x00077000, 0x00000000, 0x00000000, 0x00000000
+    };
+    write_tile4(&OBJ_VRAM_BASE[261 * 16], wind_pip_rows);
 
     // Screen block 30 (offset 30 * 1024 uint16s)
     volatile uint16_t* map = &VRAM_BASE[30 * 1024];
@@ -361,7 +385,7 @@ static void apply_enemy_hit(int i, int base_dmg, Element elem) {
     enemies[i].hit_timer = 7;
     if (reacted) {
         enemies[i].react_timer = 14;
-        enemies[i].last_elem = ELEM_NONE; // Consume mark on reaction
+        enemies[i].last_elem = ELEM_NONE;
     } else {
         enemies[i].last_elem = elem;
     }
@@ -427,11 +451,11 @@ static void set_obj(int idx, uint16_t attr0, uint16_t attr1, uint16_t attr2) {
 }
 
 static void hide_obj(int idx) {
-    OAM_MEM[idx * 4 + 0] = 0x0200; // Y = 0, OBJ disable bit
+    OAM_MEM[idx * 4 + 0] = 0x0200;
 }
 
 int main(void) {
-    REG_BG0CNT = (30 << 8); // SBB 30, CBB 0, 4bpp
+    REG_BG0CNT = (30 << 8);
     REG_DISPCNT = DCNT_MODE0 | DCNT_BG0 | DCNT_OBJ | DCNT_OBJ_1D;
 
     init_graphics();
@@ -536,10 +560,11 @@ int main(void) {
                 uint16_t ex = (uint16_t)(ex_raw & 0x1FF);
                 set_obj(2 + i, ey, ex, (1 << 12) | 257);
 
-                if (enemies[i].last_elem != ELEM_NONE) {
+                uint16_t pip_tile = get_element_pip_tile(enemies[i].last_elem);
+                if (pip_tile != 0) {
                     uint16_t my = (uint16_t)((ey_raw - 6) & 0xFF);
                     uint16_t mx = (uint16_t)(ex_raw & 0x1FF);
-                    set_obj(mark_obj, my, mx, (1 << 12) | 259);
+                    set_obj(mark_obj, my, mx, (1 << 12) | pip_tile);
                 } else {
                     hide_obj(mark_obj);
                 }
