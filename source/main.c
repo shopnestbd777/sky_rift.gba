@@ -38,6 +38,7 @@ typedef enum {
 } Element;
 
 typedef struct {
+    const char* tag;
     Element elem;
     uint16_t color;
     int speed;
@@ -52,9 +53,9 @@ typedef struct {
 } Enemy;
 
 static const Character PARTY[3] = {
-    { ELEM_FLAME, RGB15(31, 10,  4), 340, 2 },
-    { ELEM_FROST, RGB15( 8, 24, 31), 280, 1 },
-    { ELEM_WIND,  RGB15(12, 31, 18), 420, 1 }
+    { "FLM", ELEM_FLAME, RGB15(31, 10,  4), 340, 2 },
+    { "FRS", ELEM_FROST, RGB15( 8, 24, 31), 280, 1 },
+    { "WND", ELEM_WIND,  RGB15(12, 31, 18), 420, 1 }
 };
 
 #define MAX_ENEMIES 5
@@ -94,6 +95,136 @@ static void write_tile4(volatile uint16_t* dst_tile, const uint32_t rows[8]) {
     }
 }
 
+static void write_glyph_1bpp(int tile_idx, const uint8_t glyph[8], uint8_t fg, uint8_t bg) {
+    uint32_t rows[8];
+    for (int y = 0; y < 8; y++) {
+        uint32_t r = 0;
+        uint8_t bits = glyph[y];
+        for (int x = 0; x < 8; x++) {
+            uint8_t px_col = (bits & (1 << (7 - x))) ? fg : bg;
+            r |= ((uint32_t)px_col) << (x * 4);
+        }
+        rows[y] = r;
+    }
+    write_tile4(&VRAM_BASE[tile_idx * 16], rows);
+}
+
+static const uint8_t* get_glyph(char c) {
+    static const uint8_t g_space[8] = {0,0,0,0,0,0,0,0};
+    static const uint8_t g_dash[8]  = {0,0,0,0x7E,0,0,0,0};
+    static const uint8_t g_colon[8] = {0,0x18,0x18,0,0x18,0x18,0,0};
+    static const uint8_t g_0[8] = {0x3C,0x66,0x6E,0x76,0x66,0x66,0x3C,0};
+    static const uint8_t g_1[8] = {0x18,0x38,0x18,0x18,0x18,0x18,0x7E,0};
+    static const uint8_t g_2[8] = {0x3C,0x66,0x06,0x1C,0x30,0x60,0x7E,0};
+    static const uint8_t g_3[8] = {0x7E,0x0C,0x18,0x1C,0x06,0x66,0x3C,0};
+    static const uint8_t g_4[8] = {0x0C,0x1C,0x3C,0x6C,0x7E,0x0C,0x0C,0};
+    static const uint8_t g_5[8] = {0x7E,0x60,0x7C,0x06,0x06,0x66,0x3C,0};
+    static const uint8_t g_6[8] = {0x1C,0x30,0x60,0x7C,0x66,0x66,0x3C,0};
+    static const uint8_t g_7[8] = {0x7E,0x66,0x06,0x0C,0x18,0x18,0x18,0};
+    static const uint8_t g_8[8] = {0x3C,0x66,0x66,0x3C,0x66,0x66,0x3C,0};
+    static const uint8_t g_9[8] = {0x3C,0x66,0x66,0x3E,0x06,0x0C,0x38,0};
+    static const uint8_t g_A[8] = {0x18,0x3C,0x66,0x66,0x7E,0x66,0x66,0};
+    static const uint8_t g_D[8] = {0x78,0x6C,0x66,0x66,0x66,0x6C,0x78,0};
+    static const uint8_t g_E[8] = {0x7E,0x60,0x60,0x7C,0x60,0x60,0x7E,0};
+    static const uint8_t g_F[8] = {0x7E,0x60,0x60,0x7C,0x60,0x60,0x60,0};
+    static const uint8_t g_G[8] = {0x3C,0x66,0x60,0x6E,0x66,0x66,0x3E,0};
+    static const uint8_t g_L[8] = {0x60,0x60,0x60,0x60,0x60,0x60,0x7E,0};
+    static const uint8_t g_M[8] = {0x63,0x77,0x7F,0x6B,0x63,0x63,0x63,0};
+    static const uint8_t g_N[8] = {0x66,0x76,0x7E,0x7E,0x6E,0x66,0x66,0};
+    static const uint8_t g_O[8] = {0x3C,0x66,0x66,0x66,0x66,0x66,0x3C,0};
+    static const uint8_t g_P[8] = {0x7C,0x66,0x66,0x7C,0x60,0x60,0x60,0};
+    static const uint8_t g_R[8] = {0x7C,0x66,0x66,0x7C,0x6C,0x66,0x66,0};
+    static const uint8_t g_S[8] = {0x3C,0x66,0x60,0x3C,0x06,0x66,0x3C,0};
+    static const uint8_t g_T[8] = {0x7E,0x18,0x18,0x18,0x18,0x18,0x18,0};
+    static const uint8_t g_V[8] = {0x66,0x66,0x66,0x66,0x66,0x3C,0x18,0};
+    static const uint8_t g_W[8] = {0x63,0x63,0x63,0x6B,0x7F,0x77,0x63,0};
+
+    switch (c) {
+        case '-': return g_dash;
+        case ':': return g_colon;
+        case '0': return g_0; case '1': return g_1; case '2': return g_2;
+        case '3': return g_3; case '4': return g_4; case '5': return g_5;
+        case '6': return g_6; case '7': return g_7; case '8': return g_8;
+        case '9': return g_9;
+        case 'A': return g_A; case 'D': return g_D; case 'E': return g_E;
+        case 'F': return g_F; case 'G': return g_G; case 'L': return g_L;
+        case 'M': return g_M; case 'N': return g_N; case 'O': return g_O;
+        case 'P': return g_P; case 'R': return g_R; case 'S': return g_S;
+        case 'T': return g_T; case 'V': return g_V; case 'W': return g_W;
+        default:  return g_space;
+    }
+}
+
+static void init_hud_font(void) {
+    // Palette index 3 = crisp white text on palette index 0 = deep sky background
+    PAL_BG_MEM[3] = RGB15(31, 31, 31);
+    for (int c = 32; c < 128; c++) {
+        write_glyph_1bpp(c, get_glyph((char)c), 3, 0);
+    }
+}
+
+static void draw_text(int tx, int ty, const char* s) {
+    volatile uint16_t* map = &VRAM_BASE[30 * 1024];
+    int x = tx;
+    for (int i = 0; s[i] != '\0' && x < 30; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (ch < 32 || ch >= 128) ch = ' ';
+        map[ty * 32 + x] = (uint16_t)ch;
+        x++;
+    }
+}
+
+static void clear_hud_rows(void) {
+    volatile uint16_t* map = &VRAM_BASE[30 * 1024];
+    for (int x = 0; x < 30; x++) {
+        map[1 * 32 + x]  = 0;
+        map[18 * 32 + x] = 0;
+    }
+}
+
+static void update_hud(void) {
+    clear_hud_rows();
+
+    char line[30];
+    int idx = 0;
+    const char* tag = PARTY[active_char].tag;
+    for (int i = 0; tag[i] && idx < 28; i++) line[idx++] = tag[i];
+    line[idx++] = ' ';
+    line[idx++] = 'S';
+    line[idx++] = ':';
+
+    // Up to 5 digits for score
+    int s = score;
+    char sbuf[6];
+    int sp = 0;
+    if (s == 0) {
+        sbuf[sp++] = '0';
+    } else {
+        char rev[6];
+        int rp = 0;
+        while (s > 0 && rp < 5) {
+            rev[rp++] = (char)('0' + (s % 10));
+            s /= 10;
+        }
+        while (rp > 0) sbuf[sp++] = rev[--rp];
+    }
+    for (int i = 0; i < sp && idx < 28; i++) line[idx++] = sbuf[i];
+
+    line[idx++] = ' ';
+    line[idx++] = 'W';
+    line[idx++] = ':';
+    int w = wave;
+    if (w >= 10) line[idx++] = (char)('0' + ((w / 10) % 10));
+    line[idx++] = (char)('0' + (w % 10));
+    line[idx] = '\0';
+
+    draw_text(4, 1, line);
+
+    if (game_over) {
+        draw_text(4, 18, "GAME OVER - PRESS START");
+    }
+}
+
 static void init_graphics(void) {
     // BG palette (bank 0)
     PAL_BG_MEM[0] = RGB15( 4,  8, 16);
@@ -107,8 +238,8 @@ static void init_graphics(void) {
     PAL_OBJ_MEM[16 + 3] = RGB15(28,  6,  8);
     PAL_OBJ_MEM[16 + 4] = RGB15(31, 26,  6);
 
-    // Clear char block 0 (first 64 BG tiles)
-    for (int i = 0; i < (64 * 16); i++) {
+    // Clear first 128 BG tiles
+    for (int i = 0; i < (128 * 16); i++) {
         VRAM_BASE[i] = 0;
     }
 
@@ -125,6 +256,8 @@ static void init_graphics(void) {
         0x22222222, 0x22222222, 0x22222222, 0x22222222
     };
     write_tile4(&VRAM_BASE[2 * 16], edge_rows);
+
+    init_hud_font();
 
     // Clear first 300 OBJ tiles in OBJ VRAM (0x06010000)
     for (int i = 0; i < (300 * 16); i++) {
@@ -338,6 +471,8 @@ int main(void) {
                 spawn_wave();
             }
         }
+
+        update_hud();
 
         // Hero sprite (bank 1 -> palette 1 in attr2 bits 12..15)
         uint16_t hero_y = (uint16_t)((py >> 8) & 0xFF);
